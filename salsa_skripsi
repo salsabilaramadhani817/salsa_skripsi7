@@ -1,0 +1,663 @@
+# 1. IMPORT LIBRARY
+# Fungsi: Memanggil library untuk pengolahan data, visualisasi, preprocessing, pemodelan, dan evaluasi.
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+import statsmodels.api as sm
+
+from sklearn.model_selection import train_test_split, GridSearchCV, StratifiedKFold
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (
+    accuracy_score, precision_score, recall_score,
+    f1_score, classification_report, confusion_matrix
+)
+from statsmodels.stats.outliers_influence import variance_inflation_factor
+
+# 2. MEMBACA DATASET
+# Fungsi: Membaca dataset dari lokasi penyimpanan dan menampilkan beberapa baris pertama untuk melihat gambaran awal data.
+
+df = pd.read_csv(
+    r"C:\Users\ASUS\Documents\SKRIPSI\DataCoSupplyChainDataset.csv",
+    encoding="latin1"
+)
+
+print(df.head())
+
+# 3. MEMERIKSA UKURAN DAN INFORMASI DATASET
+# Fungsi: Mengetahui jumlah baris, kolom, nama variabel, dan tipe data pada dataset.
+
+print("Ukuran dataset:", df.shape)
+print("Jumlah baris:", df.shape[0])
+print("Jumlah kolom:", df.shape[1])
+df.info()
+
+# 4. PEMERIKSAAN DAN PENANGANAN MISSING VALUE
+# Fungsi: Mengidentifikasi persentase data kosong pada setiap variabel, menghapus variabel yang tidak digunakan, lalu memeriksa kembali missing value.
+
+def get_missing_value(data):
+    result = {}
+
+    for col in data.columns:
+        n_miss = data[col].isnull().sum()
+        result[col] = 100 * n_miss / len(data)
+
+    result = pd.DataFrame.from_dict(
+        result, orient="index", columns=["missing_value"]
+    )
+
+    return result[result["missing_value"] > 0].sort_values(
+        "missing_value", ascending=False
+    )
+
+
+print("Missing value sebelum pembersihan:")
+print(get_missing_value(df))
+
+df = df.drop(columns=[
+    "Product Description",
+    "Order Zipcode",
+    "Customer Lname"
+], errors="ignore")
+
+if "Customer Zipcode" in df.columns:
+    df["Customer Zipcode"] = df["Customer Zipcode"].astype("string")
+
+print("\nMissing value setelah pembersihan:")
+print(get_missing_value(df))
+print("Total missing value:", df.isnull().sum().sum())
+print("Ukuran dataset:", df.shape)
+
+
+# 5. PEMERIKSAAN DAN PENGHAPUSAN DATA DUPLIKAT
+# Fungsi: Menghitung dan menghapus baris data yang identik agar tidak terjadi penghitungan data secara berulang.
+
+print("Data sebelum dibersihkan:", df.shape[0])
+print("Jumlah data duplikat:", df.duplicated().sum())
+
+df = df.drop_duplicates()
+
+print("Data setelah dibersihkan:", df.shape[0])
+print("Jumlah duplikat setelah penghapusan:", df.duplicated().sum())
+
+# 6. STATISTIK DESKRIPTIF
+# Fungsi: Mengetahui karakteristik data numerik, meliputi rata-rata,
+# standar deviasi, nilai minimum, maksimum, dan kuartil.
+
+print(df.describe())
+
+# 7. ANALISIS DISTRIBUSI KELAS TARGET
+# Fungsi: Mengetahui jumlah dan persentase kelas pada variabel Late_delivery_risk (0 = tidak terlambat, 1 = terlambat).
+
+target = "Late_delivery_risk"
+
+class_count = df[target].value_counts().sort_index()
+
+print("Jumlah setiap kelas:")
+print(class_count)
+
+print("\nPersentase setiap kelas:")
+print(df[target].value_counts(normalize=True) * 100)
+
+print("=================================================================")
+# MEMERIKSA KESESUAIAN LABEL KETERLAMBATAN
+
+df["Delay_Days"] = (
+    df["Days for shipping (real)"]
+    - df["Days for shipment (scheduled)"]
+)
+
+df["Late_Hasil_Perhitungan"] = (
+    df["Delay_Days"] > 0
+).astype(int)
+
+print(pd.crosstab(
+    df["Late_delivery_risk"],
+    df["Late_Hasil_Perhitungan"]
+))
+
+# 8. VISUALISASI JUMLAH DAN PERSENTASE KELAS TARGET
+# Fungsi: Menampilkan perbandingan jumlah dan persentase kelas risiko keterlambatan dalam bentuk count plot dan diagram pie.
+
+plt.figure(figsize=(7, 5))
+sns.countplot(data=df, x=target)
+plt.title("Distribusi Kelas Risiko Keterlambatan Pengiriman")
+plt.xlabel("Risiko Keterlambatan (0 = Tidak, 1 = Ya)")
+plt.ylabel("Jumlah Data")
+plt.tight_layout()
+plt.show()
+
+plt.figure(figsize=(6, 6))
+plt.pie(
+    class_count,
+    labels=["Tidak terlambat" if nilai == 0 else "Terlambat"
+            for nilai in class_count.index],
+    autopct="%.2f%%",
+    startangle=90
+)
+plt.title("Persentase Risiko Keterlambatan Pengiriman")
+plt.show()
+
+# 9. STATISTIK DESKRIPTIF BERDASARKAN KELAS
+# Fungsi: Membandingkan rata-rata fitur numerik antara kelas pengiriman tidak terlambat dan terlambat.
+
+calon_fitur = [
+    "Type",
+    "Days for shipment (scheduled)",
+    "Benefit per order",
+    "Sales per customer",
+    "Order Item Discount",
+    "Order Item Discount Rate",
+    "Order Item Product Price",
+    "Order Item Profit Ratio",
+    "Order Item Quantity",
+    "Sales",
+    "Order Item Total",
+    "Order Profit Per Order"
+]
+
+fitur_tersedia_eda = [
+    kolom for kolom in calon_fitur if kolom in df.columns
+]
+
+fitur_numerik_eda = [
+    kolom for kolom in fitur_tersedia_eda
+    if pd.api.types.is_numeric_dtype(df[kolom])
+]
+
+print(df.groupby(target)[fitur_numerik_eda].mean())
+
+
+# 10. VISUALISASI DISTRIBUSI FITUR NUMERIK
+# Fungsi: Melihat bentuk distribusi dan penyebaran fitur numerik berdasarkan kelas risiko keterlambatan menggunakan histogram.
+
+fitur_plot = fitur_numerik_eda[:6]
+
+if fitur_plot:
+    fig, axes = plt.subplots(
+        nrows=(len(fitur_plot) + 1) // 2,
+        ncols=2,
+        figsize=(12, 4 * ((len(fitur_plot) + 1) // 2))
+    )
+    axes = np.array(axes).reshape(-1)
+
+    for i, kolom in enumerate(fitur_plot):
+        sns.histplot(
+            data=df,
+            x=kolom,
+            hue=target,
+            bins=30,
+            kde=True,
+            ax=axes[i]
+        )
+        axes[i].set_title(f"Distribusi {kolom}")
+
+    for i in range(len(fitur_plot), len(axes)):
+        axes[i].remove()
+
+    plt.tight_layout()
+    plt.show()
+
+# 11. BOXPLOT FITUR NUMERIK BERDASARKAN KELAS
+# Fungsi: Membandingkan median, penyebaran data, dan kemungkinan pencilan (outlier) setiap fitur numerik berdasarkan kelas target.
+
+if fitur_plot:
+    fig, axes = plt.subplots(
+        nrows=(len(fitur_plot) + 1) // 2,
+        ncols=2,
+        figsize=(12, 4 * ((len(fitur_plot) + 1) // 2))
+    )
+    axes = np.array(axes).reshape(-1)
+
+    for i, kolom in enumerate(fitur_plot):
+        sns.boxplot(
+            data=df,
+            x=target,
+            y=kolom,
+            ax=axes[i]
+        )
+        axes[i].set_title(f"Boxplot {kolom}")
+        axes[i].set_xlabel("Risiko keterlambatan (0 = tidak, 1 = ya)")
+
+    for i in range(len(fitur_plot), len(axes)):
+        axes[i].remove()
+
+    plt.tight_layout()
+    plt.show()
+
+# 12. ANALISIS KORELASI ANTARFITUR NUMERIK
+# Fungsi: Mengetahui arah dan kekuatan hubungan linear antarfitur numerik serta hubungannya dengan variabel target.
+
+if len(fitur_numerik_eda) >= 2:
+    data_korelasi = df[fitur_numerik_eda + [target]].corr(numeric_only=True)
+
+    plt.figure(figsize=(10, 8))
+    sns.heatmap(
+        data_korelasi,
+        annot=True,
+        cmap="coolwarm",
+        fmt=".2f",
+        linewidths=0.5
+    )
+    plt.title("Korelasi Fitur Numerik dan Risiko Keterlambatan")
+    plt.tight_layout()
+    plt.show()
+
+# 13. ANALISIS HUBUNGAN DUA FITUR NUMERIK
+# Fungsi: Melihat pola hubungan dua variabel numerik dan persebaran kelas target menggunakan scatter plot.
+
+if len(fitur_numerik_eda) >= 2:
+    plt.figure(figsize=(8, 6))
+    sns.scatterplot(
+        data=df,
+        x=fitur_numerik_eda[0],
+        y=fitur_numerik_eda[1],
+        hue=target,
+        alpha=0.6
+    )
+    plt.title(
+        f"Hubungan {fitur_numerik_eda[0]} dan {fitur_numerik_eda[1]}"
+    )
+    plt.tight_layout()
+    plt.show()
+
+# 14. PAIRPLOT FITUR NUMERIK
+# Fungsi: Mengamati hubungan berpasangan antarfitur numerik dan pola persebarannya berdasarkan kelas target.
+
+if len(fitur_numerik_eda) >= 2:
+    fitur_pairplot = fitur_numerik_eda[:4]
+    sns.pairplot(
+        data=df[fitur_pairplot + [target]].dropna(),
+        hue=target,
+        corner=True
+    )
+    plt.show()
+
+# 15. MENENTUKAN FITUR DAN TARGET
+target = "Late_delivery_risk"
+
+kolom_dihapus = [
+    # Target dan variabel yang berpotensi menyebabkan data leakage
+    "Late_delivery_risk",
+    "Delivery Status",
+    "Days for shipping (real)",
+    "shipping date (DateOrders)",
+    "Order Status",
+    "Delay_Days",
+    "Late_Hasil_Perhitungan",
+
+    # Kolom identitas dan data pribadi
+    "Order Id",
+    "Order Item Id",
+    "Order Customer Id",
+    "Customer Id",
+    "Customer Email",
+    "Customer Password",
+    "Customer Fname",
+    "Customer Lname",
+    "Customer Street",
+
+    # Kolom yang tidak digunakan sebagai prediktor
+    "Product Image",
+    "Product Name",
+    "Customer City",
+    "Order City",
+    "Order State",
+    "Customer State",
+    "Customer Zipcode",
+    "order date (DateOrders)"
+]
+
+fitur_tersedia = [
+    kolom for kolom in df.columns
+    if kolom not in kolom_dihapus
+]
+
+if target not in df.columns:
+    raise ValueError(f"Kolom target '{target}' tidak ditemukan.")
+
+print("Target:", target)
+print("Jumlah fitur:", len(fitur_tersedia))
+print("Fitur yang digunakan:", fitur_tersedia)
+
+# 16. MEMISAHKAN FITUR DAN TARGET
+# Fungsi: Membentuk X sebagai matriks fitur dan y sebagai variabel target, serta memastikan target hanya berisi kelas 0 dan 1.
+
+data_model = df[fitur_tersedia + [target]].copy()
+data_model = data_model.dropna(subset=[target])
+
+y = pd.to_numeric(data_model[target], errors="coerce")
+mask = y.notna()
+
+data_model = data_model.loc[mask].copy()
+y = y.loc[mask].astype(int)
+
+X = data_model[fitur_tersedia].copy()
+
+if set(y.unique()) != {0, 1}:
+    raise ValueError("Target harus memiliki nilai 0 dan 1.")
+
+print("Ukuran fitur:", X.shape)
+print("Ukuran target:", y.shape)
+print("Distribusi target:")
+print(y.value_counts())
+print("Proporsi target:")
+print(y.value_counts(normalize=True))
+
+# 17. PEMBAGIAN DATA TRAINING DAN TESTING
+# Fungsi: Membagi data menjadi 80% data training untuk melatih model dan 20% data testing untuk menguji kinerja model.
+# Stratify menjaga proporsi kelas tetap seimbang pada kedua bagian.
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X,
+    y,
+    test_size=0.2,
+    random_state=42,
+    stratify=y
+)
+
+print("Data training:", X_train.shape)
+print("Data testing :", X_test.shape)
+
+# 18. PREPROCESSING DATA REGRESI LOGISTIK
+# Fungsi: Menangani missing value, menstandarkan fitur numerik, dan mengubah fitur kategorik menjadi angka sebelum pemodelan.
+
+# Menyamakan tipe string pandas menjadi object agar imputasi berjalan baik
+kolom_string = X_train.select_dtypes(include="string").columns
+for kolom in kolom_string:
+    X_train[kolom] = X_train[kolom].astype("object").where(
+        X_train[kolom].notna(), np.nan
+    )
+    X_test[kolom] = X_test[kolom].astype("object").where(
+        X_test[kolom].notna(), np.nan
+    )
+
+kolom_numerik = X_train.select_dtypes(include=np.number).columns.tolist()
+kolom_kategorik = X_train.select_dtypes(
+    include=["object", "category", "bool"]
+).columns.tolist()
+
+proses_numerik = Pipeline([
+    ("imputer", SimpleImputer(strategy="median")),
+    ("scaler", StandardScaler())
+])
+
+proses_kategorik = Pipeline([
+    ("imputer", SimpleImputer(strategy="most_frequent")),
+    ("encoder", OneHotEncoder(handle_unknown="ignore"))
+])
+
+preprocessor = ColumnTransformer([
+    ("numerik", proses_numerik, kolom_numerik),
+    ("kategorik", proses_kategorik, kolom_kategorik)
+])
+
+print("Jumlah fitur numerik:", len(kolom_numerik))
+print("Jumlah fitur kategorik:", len(kolom_kategorik))
+
+# 19. UJI MULTIKOLINEARITAS (VIF)
+# Fungsi: Mengidentifikasi hubungan linear yang kuat antarfitur numerik menggunakan Variance Inflation Factor (VIF).
+
+X_vif = X_train[kolom_numerik].copy()
+X_vif = X_vif.replace([np.inf, -np.inf], np.nan)
+X_vif = X_vif.dropna(axis=1, how="all")
+X_vif = X_vif.fillna(X_vif.median())
+X_vif = X_vif.loc[:, X_vif.nunique() > 1]
+
+if X_vif.shape[1] >= 2:
+    X_vif = sm.add_constant(X_vif, has_constant="add")
+
+    vif_data = pd.DataFrame({
+        "Variabel": X_vif.columns,
+        "VIF": [
+            variance_inflation_factor(
+                X_vif.to_numpy(dtype=float), i
+            )
+            for i in range(X_vif.shape[1])
+        ]
+    })
+
+    vif_data = vif_data[vif_data["Variabel"] != "const"]
+
+    print("HASIL UJI MULTIKOLINEARITAS (VIF)")
+    print(vif_data.to_string(index=False))
+
+    print("\nInterpretasi:")
+    for _, row in vif_data.iterrows():
+        if row["VIF"] > 10:
+            print(f"{row['Variabel']}: VIF tinggi ({row['VIF']:.2f})")
+        else:
+            print(f"{row['Variabel']}: VIF tidak melebihi 10 ({row['VIF']:.2f})")
+else:
+    print("VIF tidak dihitung karena fitur numerik kurang dari dua.")
+
+# 20. OPTIMASI MODEL KNN DENGAN GRIDSEARCHCV
+# Fungsi: Mencari jumlah tetangga terdekat (K) terbaik berdasarkan F1-Score melalui Stratified K-Fold Cross Validation.
+
+kolom_angka = X_train.select_dtypes(include="number").columns.tolist()
+kolom_teks = X_train.select_dtypes(exclude="number").columns.tolist()
+
+# Preprocessing khusus KNN
+preprocessor_knn = ColumnTransformer([
+    ("angka", Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler())
+    ]), kolom_angka),
+
+    ("teks", Pipeline([
+        ("imputer", SimpleImputer(strategy="most_frequent")),
+        ("onehot", OneHotEncoder(
+            handle_unknown="ignore",
+            max_categories=20
+        ))
+    ]), kolom_teks)
+])
+
+# Menentukan jumlah fold berdasarkan jumlah minimum anggota kelas
+jumlah_fold = int(min(3, y_train.value_counts().min()))
+
+if jumlah_fold < 2:
+    raise ValueError("Data training tidak cukup untuk cross-validation.")
+
+cv = StratifiedKFold(
+    n_splits=jumlah_fold,
+    shuffle=True,
+    random_state=42
+)
+
+# Menggabungkan preprocessing dan model KNN dalam pipeline
+knn_pipeline = Pipeline([
+    ("preprocessing", preprocessor_knn),
+    ("classifier", KNeighborsClassifier(n_jobs=1))
+])
+
+# Menentukan nilai K yang akan diuji
+batas_k = len(X_train) - int(np.ceil(len(X_train) / jumlah_fold))
+nilai_k = [
+    k for k in [3, 5, 7, 9, 11, 13, 15]
+    if k <= batas_k
+]
+
+if not nilai_k:
+    raise ValueError("Jumlah data training terlalu sedikit untuk nilai K yang diuji.")
+
+# Melakukan pencarian parameter terbaik
+grid_knn = GridSearchCV(
+    estimator=knn_pipeline,
+    param_grid={"classifier__n_neighbors": nilai_k},
+    scoring="f1",
+    cv=cv,
+    n_jobs=1,
+    verbose=2,
+    error_score="raise"
+)
+
+grid_knn.fit(X_train, y_train)
+
+knn_model = grid_knn.best_estimator_
+
+print("Parameter KNN terbaik:", grid_knn.best_params_)
+print("F1-Score CV terbaik:", grid_knn.best_score_)
+print("Jumlah nilai K yang diuji:", len(nilai_k))
+print("Jumlah fold:", jumlah_fold)
+print("Total percobaan:", len(nilai_k) * jumlah_fold)
+
+# Menyimpan model KNN terbaik
+knn_model = grid_knn.best_estimator_
+
+# Menampilkan hasil optimasi
+print("Parameter KNN terbaik:", grid_knn.best_params_)
+print("F1-Score CV terbaik:", grid_knn.best_score_)
+print("Jumlah nilai K yang diuji:", len(nilai_k))
+print("Jumlah fold:", jumlah_fold)
+print("Total percobaan:", len(nilai_k) * jumlah_fold)
+
+# 21. PREDIKSI MODEL KNN
+
+y_pred_knn = knn_model.predict(X_test)
+
+print("Hasil prediksi KNN (20 data pertama):")
+print(y_pred_knn[:20])
+
+# 22. EVALUASI MODEL KNN
+# Fungsi: Mengukur kinerja klasifikasi KNN menggunakan Accuracy, Precision, Recall, F1-Score, dan classification report.
+
+print("Evaluasi Model KNN")
+print("Accuracy :", accuracy_score(y_test, y_pred_knn))
+print("Precision:", precision_score(y_test, y_pred_knn, zero_division=0))
+print("Recall   :", recall_score(y_test, y_pred_knn, zero_division=0))
+print("F1-Score :", f1_score(y_test, y_pred_knn, zero_division=0))
+
+print("\nClassification Report:")
+print(classification_report(
+    y_test,
+    y_pred_knn,
+    labels=[0, 1],
+    target_names=["Tidak terlambat", "Terlambat"],
+    zero_division=0
+))
+
+# 23. CONFUSION MATRIX KNN
+# Fungsi: Menampilkan jumlah prediksi benar dan salah pada setiap kelas untuk mengetahui pola kesalahan klasifikasi model KNN.
+
+cm_knn = confusion_matrix(y_test, y_pred_knn, labels=[0, 1])
+
+plt.figure(figsize=(6, 5))
+sns.heatmap(
+    cm_knn,
+    annot=True,
+    fmt="d",
+    cmap="Blues",
+    xticklabels=["Tidak terlambat", "Terlambat"],
+    yticklabels=["Tidak terlambat", "Terlambat"]
+)
+plt.title("Confusion Matrix KNN")
+plt.xlabel("Prediksi")
+plt.ylabel("Aktual")
+plt.tight_layout()
+plt.show()
+
+# 24. PEMBENTUKAN MODEL REGRESI LOGISTIK BINER
+# Fungsi: Membangun model Regresi Logistik untuk mengklasifikasikan risiko keterlambatan pengiriman berdasarkan variabel prediktor.
+
+log_model = Pipeline([
+    ("preprocessing", preprocessor),
+    ("classifier", LogisticRegression(max_iter=1000))
+])
+
+log_model.fit(X_train, y_train)
+
+print("Model Regresi Logistik berhasil dilatih.")
+
+# 25. PREDIKSI MODEL REGRESI LOGISTIK
+# Fungsi: Menghasilkan prediksi kelas risiko keterlambatan pada data testing menggunakan model Regresi Logistik.
+
+y_pred_log = log_model.predict(X_test)
+
+print("Hasil prediksi Regresi Logistik (20 data pertama):")
+print(y_pred_log[:20])
+
+# 26. EVALUASI MODEL REGRESI LOGISTIK
+# Fungsi: Mengukur kinerja klasifikasi Regresi Logistik menggunakan Accuracy, Precision, Recall, F1-Score, dan classification report.
+
+print("Evaluasi Model Regresi Logistik")
+print("Accuracy :", accuracy_score(y_test, y_pred_log))
+print("Precision:", precision_score(y_test, y_pred_log, zero_division=0))
+print("Recall   :", recall_score(y_test, y_pred_log, zero_division=0))
+print("F1-Score :", f1_score(y_test, y_pred_log, zero_division=0))
+
+print("\nClassification Report:")
+print(classification_report(
+    y_test,
+    y_pred_log,
+    labels=[0, 1],
+    target_names=["Tidak terlambat", "Terlambat"],
+    zero_division=0
+))
+
+# 27. CONFUSION MATRIX REGRESI LOGISTIK
+# Fungsi: Menampilkan jumlah prediksi benar dan salah pada setiap kelas untuk mengetahui pola kesalahan klasifikasi model.
+
+cm_log = confusion_matrix(y_test, y_pred_log, labels=[0, 1])
+
+plt.figure(figsize=(6, 5))
+sns.heatmap(
+    cm_log,
+    annot=True,
+    fmt="d",
+    cmap="Greens",
+    xticklabels=["Tidak terlambat", "Terlambat"],
+    yticklabels=["Tidak terlambat", "Terlambat"]
+)
+plt.title("Confusion Matrix Regresi Logistik")
+plt.xlabel("Prediksi")
+plt.ylabel("Aktual")
+plt.tight_layout()
+plt.show()
+
+# 28. PERBANDINGAN KINERJA KEDUA MODEL
+# Fungsi: Membandingkan performa KNN dan Regresi Logistik berdasarkan Accuracy, Precision, Recall, dan F1-Score.
+
+hasil = pd.DataFrame({
+    "Model": ["KNN", "Regresi Logistik"],
+    "Accuracy": [
+        accuracy_score(y_test, y_pred_knn),
+        accuracy_score(y_test, y_pred_log)
+    ],
+    "Precision": [
+        precision_score(y_test, y_pred_knn, zero_division=0),
+        precision_score(y_test, y_pred_log, zero_division=0)
+    ],
+    "Recall": [
+        recall_score(y_test, y_pred_knn, zero_division=0),
+        recall_score(y_test, y_pred_log, zero_division=0)
+    ],
+    "F1-Score": [
+        f1_score(y_test, y_pred_knn, zero_division=0),
+        f1_score(y_test, y_pred_log, zero_division=0)
+    ]
+})
+
+print(hasil)
+
+# 29. VISUALISASI PERBANDINGAN KINERJA MODEL
+# Fungsi: Menampilkan grafik perbandingan metrik evaluasi kedua model agar perbedaan kinerja lebih mudah diamati.
+
+hasil_plot = hasil.set_index("Model")
+
+hasil_plot.plot(kind="bar", figsize=(10, 6))
+plt.title("Perbandingan Kinerja KNN dan Regresi Logistik")
+plt.xlabel("Model")
+plt.ylabel("Nilai Evaluasi")
+plt.ylim(0, 1.05)
+plt.xticks(rotation=0)
+plt.legend(loc="lower right")
+plt.tight_layout()
+plt.show()
+
